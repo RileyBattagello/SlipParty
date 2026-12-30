@@ -38,9 +38,8 @@ button.alt{background:none;color:var(--paper);border-color:var(--soft)}
 const app = document.getElementById("app");
 const q = new URLSearchParams(location.search);
 const room = (q.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
-const players = Math.min(20, Math.max(2, +q.get("n") || 6));
 const cards = Math.min(5, Math.max(1, +q.get("c") || 3));
-const me = +q.get("p") || 0;
+const me = (q.get("name") || "").trim().replace(/\s+/g, " ").slice(0, 30);
 
 function go(params) { location.search = new URLSearchParams(params); }
 function options(from, to, pick) {
@@ -69,19 +68,18 @@ function shuffled(seed) {
 function home() {
   app.innerHTML = `<h1>Slip It In</h1>
   <p>Get secret phrases. Work them into conversation. Don't get caught.</p>
-  <label for="n">How many players?</label><select id="n">${options(2, 20, 6)}</select>
   <label for="c">Phrases each</label><select id="c">${options(1, 5, 3)}</select>
   <button id="new">Start a new game</button>
   <h2>Joining?</h2><p>Scan the host's QR code. That's the easiest way in.</p>`;
   document.getElementById("new").onclick = () => {
     const letters = "ABCDEFGHJKMNPQRSTUVWXYZ";
     const code = Array.from({length: 4}, () => letters[Math.floor(Math.random() * letters.length)]).join("");
-    go({room: code, n: document.getElementById("n").value, c: document.getElementById("c").value});
+    go({room: code, c: document.getElementById("c").value});
   };
 }
 
 function invite(el) {
-  const link = `${location.origin}${location.pathname}?room=${room}&n=${players}&c=${cards}`;
+  const link = `${location.origin}${location.pathname}?room=${room}&c=${cards}`;
   if (window.QRCode) new QRCode(el.querySelector("#qr"), {text: link, width: 200, height: 200});
   el.querySelector("#share").onclick = async () => {
     try {
@@ -93,25 +91,30 @@ function invite(el) {
 const inviteHTML = `<div id="qr"></div><button class="alt" id="share">Share the game link</button>`;
 
 function lobby() {
-  app.innerHTML = `<h1>Room ${room}</h1><p>Friends scan this, then everyone picks a different number.</p>
-  ${inviteHTML}<label for="p">Your player number</label>
-  <select id="p">${options(1, players, 1)}</select><button id="join">Show my phrases</button>`;
+  app.innerHTML = `<h1>Room ${room}</h1><p>Friends scan this, then everyone types their own name.</p>
+  ${inviteHTML}<label for="name">Your name (anything goes)</label>
+  <input id="name" maxlength="30" autocomplete="off"><button id="join">Show my phrases</button>`;
   invite(app);
-  document.getElementById("join").onclick = () =>
-    go({room, n: players, c: cards, p: document.getElementById("p").value});
+  const input = document.getElementById("name");
+  const join = () => {
+    if (input.value.trim()) go({room, c: cards, name: input.value.trim()});
+    else input.focus();
+  };
+  document.getElementById("join").onclick = join;
+  input.onkeydown = e => { if (e.key === "Enter") join(); };
 }
 
 function game() {
-  const key = `slip:${room}:${players}:${cards}:${me}`;
+  const key = `slip:${room}:${cards}:${me.toLowerCase()}`;
   let state = {got: {}, catches: 0};
   try { state = JSON.parse(localStorage.getItem(key)) || state; } catch (e) {}
-  const mine = shuffled(`${room}-${players}-${cards}`).slice((me - 1) * cards, me * cards);
+  const mine = shuffled(`${room}-${me.toLowerCase()}`).slice(0, cards);
   const open = new Set();
   const save = () => { try { localStorage.setItem(key, JSON.stringify(state)); } catch (e) {} };
 
   function draw() {
     const score = Object.values(state.got).filter(v => v === "in").length + state.catches;
-    app.innerHTML = `<h2>Player ${me}, room ${room}</h2><div class="score">Score: ${score}</div>` +
+    app.innerHTML = `<h2 id="who"></h2><div class="score">Score: ${score}</div>` +
       mine.map((text, i) => {
         const r = state.got[i];
         if (r) return `<div class="slip done"><b>${text}</b>${r === "in" ? "Slipped in" : "Caught"}
@@ -125,6 +128,7 @@ function game() {
        <button class="alt" id="uncatch">Remove a catch</button>
        <h2>Invite more players</h2>${inviteHTML}
        <button class="alt" id="leave">Leave game</button>`;
+    app.querySelector("#who").textContent = `${me}, room ${room}`;
     invite(app);
     app.querySelector("#catch").onclick = () => { state.catches++; save(); draw(); };
     app.querySelector("#uncatch").onclick = () => { state.catches = Math.max(0, state.catches - 1); save(); draw(); };
@@ -143,7 +147,7 @@ function game() {
 }
 
 if (!room) home();
-else if (me >= 1 && me <= players) game();
+else if (me) game();
 else lobby();
 </script>
 </body>
