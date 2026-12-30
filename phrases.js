@@ -3,7 +3,7 @@ const PHRASES = `
 That's a whole different kettle of fish
 I learned that the hard way
 My nan used to say that
-Not on a Tuesday
+Birthdays should be every second year
 It's all about the angle
 I've been thinking about penguins
 You can't rush a good thing
@@ -169,7 +169,7 @@ I won a meat tray once and it changed me
 My uncle invented a worse ladder
 I've seen a possum do taxes
 I'm training for competitive napping
-I cried at a hardware store
+I cried at bunnings the other day
 My houseplants are unionising
 I don't do stairs after dark
 The pigeons elected a new leader
@@ -293,7 +293,7 @@ Bring back the drinking fountain conga line
 I'm fluent in microwave beeps
 That's how my last hovercraft ended
 My dentist calls me the legend
-I've got beef with a specific swan
+I've got beef with a specific bird
 The vibes are soggy
-Put it on my tab, Sir Reginald
+Put it on my tab, Sir
 `.trim().split("\n");
