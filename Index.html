@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slip It In</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#2b2350;--ink:#1d1833;--paper:#fff;--hi:#ffe14d;--soft:#c9c2ee}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--paper);font:17px/1.45 "Bricolage Grotesque",system-ui,sans-serif}
+main{max-width:26rem;margin:auto;padding:24px 18px 48px}
+h1{font-size:3.2rem;line-height:.95;margin:0 0 12px;font-weight:800}
+h2{font-size:1.4rem;margin:24px 0 8px}
+p{color:var(--soft)}
+label{display:block;margin:14px 0 4px}
+input,select,button{font:inherit;width:100%;padding:13px;border-radius:10px;border:2px solid transparent}
+button{background:var(--hi);color:var(--ink);font-weight:800;margin-top:12px;cursor:pointer}
+button.alt{background:none;color:var(--paper);border-color:var(--soft)}
+:focus-visible{outline:3px solid var(--hi);outline-offset:2px}
+.slip{background:var(--paper);color:var(--ink);padding:16px;margin:14px 0;border-radius:3px;border-top:3px dashed var(--bg)}
+.slip button{margin:0}
+.slip .fold{background:none;text-align:left;padding:4px 0}
+.slip b{display:block;font-size:1.35rem;line-height:1.2;margin-bottom:12px}
+.slip .row{display:flex;gap:8px}
+.slip .row button{border-color:var(--ink)}
+.slip .row .alt{color:var(--ink)}
+.done{opacity:.55}
+#qr{background:#fff;padding:12px;width:max-content;margin:12px auto}
+.score{font-size:1.6rem;font-weight:800;color:var(--hi)}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="phrases.js"></script>
+<script>
+const app = document.getElementById("app");
+const q = new URLSearchParams(location.search);
+const room = (q.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+const players = Math.min(20, Math.max(2, +q.get("n") || 6));
+const cards = Math.min(5, Math.max(1, +q.get("c") || 3));
+const me = +q.get("p") || 0;
+
+function go(params) { location.search = new URLSearchParams(params); }
+function options(from, to, pick) {
+  let s = "";
+  for (let i = from; i <= to; i++) s += `<option ${i === pick ? "selected" : ""}>${i}</option>`;
+  return s;
+}
+// Same room code and settings give the same shuffle on every phone
+function shuffled(seed) {
+  let h = 2166136261;
+  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const rand = () => {
+    h = (h + 0x6D2B79F5) | 0;
+    let t = Math.imul(h ^ (h >>> 15), 1 | h);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const a = [...PHRASES];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function home() {
+  app.innerHTML = `<h1>Slip It In</h1>
+  <p>Get secret phrases. Work them into conversation. Don't get caught.</p>
+  <label for="n">How many players?</label><select id="n">${options(2, 20, 6)}</select>
+  <label for="c">Phrases each</label><select id="c">${options(1, 5, 3)}</select>
+  <button id="new">Start a new game</button>
+  <h2>Joining?</h2><p>Scan the host's QR code. That's the easiest way in.</p>`;
+  document.getElementById("new").onclick = () => {
+    const letters = "ABCDEFGHJKMNPQRSTUVWXYZ";
+    const code = Array.from({length: 4}, () => letters[Math.floor(Math.random() * letters.length)]).join("");
+    go({room: code, n: document.getElementById("n").value, c: document.getElementById("c").value});
+  };
+}
+
+function invite(el) {
+  const link = `${location.origin}${location.pathname}?room=${room}&n=${players}&c=${cards}`;
+  if (window.QRCode) new QRCode(el.querySelector("#qr"), {text: link, width: 200, height: 200});
+  el.querySelector("#share").onclick = async () => {
+    try {
+      if (navigator.share) await navigator.share({url: link});
+      else { await navigator.clipboard.writeText(link); el.querySelector("#share").textContent = "Link copied"; }
+    } catch (e) {}
+  };
+}
+const inviteHTML = `<div id="qr"></div><button class="alt" id="share">Share the game link</button>`;
+
+function lobby() {
+  app.innerHTML = `<h1>Room ${room}</h1><p>Friends scan this, then everyone picks a different number.</p>
+  ${inviteHTML}<label for="p">Your player number</label>
+  <select id="p">${options(1, players, 1)}</select><button id="join">Show my phrases</button>`;
+  invite(app);
+  document.getElementById("join").onclick = () =>
+    go({room, n: players, c: cards, p: document.getElementById("p").value});
+}
+
+function game() {
+  const key = `slip:${room}:${players}:${cards}:${me}`;
+  let state = {got: {}, catches: 0};
+  try { state = JSON.parse(localStorage.getItem(key)) || state; } catch (e) {}
+  const mine = shuffled(`${room}-${players}-${cards}`).slice((me - 1) * cards, me * cards);
+  const open = new Set();
+  const save = () => { try { localStorage.setItem(key, JSON.stringify(state)); } catch (e) {} };
+
+  function draw() {
+    const score = Object.values(state.got).filter(v => v === "in").length + state.catches;
+    app.innerHTML = `<h2>Player ${me}, room ${room}</h2><div class="score">Score: ${score}</div>` +
+      mine.map((text, i) => {
+        const r = state.got[i];
+        if (r) return `<div class="slip done"><b>${text}</b>${r === "in" ? "Slipped in" : "Caught"}
+          <button class="alt" data-undo="${i}" style="color:inherit">Undo</button></div>`;
+        if (!open.has(i)) return `<div class="slip"><button class="fold" data-open="${i}">Phrase ${i + 1}: tap to peek</button></div>`;
+        return `<div class="slip"><b>${text}</b><div class="row">
+          <button data-in="${i}">Slipped it in</button><button class="alt" data-out="${i}">Got caught</button></div>
+          <button class="alt" data-hide="${i}" style="color:inherit;margin-top:8px">Hide</button></div>`;
+      }).join("") +
+      `<button id="catch">I caught someone (+1)</button>
+       <button class="alt" id="uncatch">Remove a catch</button>
+       <h2>Invite more players</h2>${inviteHTML}
+       <button class="alt" id="leave">Leave game</button>`;
+    invite(app);
+    app.querySelector("#catch").onclick = () => { state.catches++; save(); draw(); };
+    app.querySelector("#uncatch").onclick = () => { state.catches = Math.max(0, state.catches - 1); save(); draw(); };
+    app.querySelector("#leave").onclick = () => go({});
+    app.querySelectorAll("[data-open],[data-hide],[data-in],[data-out],[data-undo]").forEach(b => b.onclick = () => {
+      const d = b.dataset;
+      if (d.open) open.add(+d.open);
+      if (d.hide) open.delete(+d.hide);
+      if (d.in) state.got[d.in] = "in";
+      if (d.out) state.got[d.out] = "out";
+      if (d.undo) delete state.got[d.undo];
+      save(); draw();
+    });
+  }
+  draw();
+}
+
+if (!room) home();
+else if (me >= 1 && me <= players) game();
+else lobby();
+</script>
+</body>
+</html>
