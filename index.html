@@ -38,7 +38,7 @@ button.alt{background:none;color:var(--paper);border-color:var(--soft)}
 const app = document.getElementById("app");
 const q = new URLSearchParams(location.search);
 const room = (q.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
-const cards = Math.min(5, Math.max(1, +q.get("c") || 3));
+const cards = Math.min(7, Math.max(1, +q.get("c") || 5));
 const me = (q.get("name") || "").trim().replace(/\s+/g, " ").slice(0, 30);
 
 function go(params) { location.search = new URLSearchParams(params); }
@@ -68,8 +68,10 @@ function shuffled(seed) {
 function home() {
   app.innerHTML = `<h1>Slip It In</h1>
   <p>Get secret phrases. Work them into conversation. Don't get caught.</p>
-  <label for="c">Phrases each</label><select id="c">${options(1, 5, 3)}</select>
+  <label for="c">Slips each</label><select id="c">${options(1, 7, 5)}</select>
   <button id="new">Start a new game</button>
+  <h2>Rules</h2><p>Say your phrase in conversation. If nobody calls it within 30 seconds, say "I slipped it in" and show your slip. First to get rid of every slip wins.</p>
+  <p>Think someone's slipping? Say "That was a slip!" within 30 seconds. If you're right, they swap that slip for a new one and you may swap one of yours. If you're wrong, you draw an extra slip.</p>
   <h2>Joining?</h2><p>Scan the host's QR code. That's the easiest way in.</p>`;
   document.getElementById("new").onclick = () => {
     const letters = "ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -105,43 +107,68 @@ function lobby() {
 }
 
 function game() {
-  const key = `slip:${room}:${cards}:${me.toLowerCase()}`;
-  let state = {got: {}, catches: 0};
+  const key = `slips2:${room}:${cards}:${me.toLowerCase()}`;
+  const deck = shuffled(`${room}-${me.toLowerCase()}`);
+  // hand holds positions in this player's deck; next is the next one to draw
+  let state = {hand: Array.from({length: cards}, (_, i) => i), next: cards, timers: {}, last: ""};
   try { state = JSON.parse(localStorage.getItem(key)) || state; } catch (e) {}
-  const mine = shuffled(`${room}-${me.toLowerCase()}`).slice(0, cards);
   const open = new Set();
+  let swapping = false, before = null, tick;
   const save = () => { try { localStorage.setItem(key, JSON.stringify(state)); } catch (e) {} };
+  const replace = id => { state.hand[state.hand.indexOf(id)] = state.next++; delete state.timers[id]; };
+  const text = id => deck[id % deck.length];
+
+  function slip(id) {
+    if (swapping) return `<div class="slip"><b>${text(id)}</b><button data-act="swap" data-id="${id}">Swap this one</button></div>`;
+    const start = state.timers[id];
+    if (start) {
+      const left = Math.max(0, Math.ceil((start + 30000 - Date.now()) / 1000));
+      return `<div class="slip"><b>${text(id)}</b>${left ? `<p style="color:inherit">${left} seconds to survive</p>` : ""}
+        <div class="row">${left ? "" : `<button data-act="win" data-id="${id}">I slipped it in</button>`}
+        <button class="alt" data-act="caught" data-id="${id}">I got caught</button>
+        <button class="alt" data-act="cancel" data-id="${id}">Cancel</button></div></div>`;
+    }
+    if (!open.has(id)) return `<div class="slip"><button class="fold" data-act="open" data-id="${id}">Folded slip: tap to peek</button></div>`;
+    return `<div class="slip"><b>${text(id)}</b><div class="row">
+      <button data-act="said" data-id="${id}">I just said it</button>
+      <button class="alt" data-act="hide" data-id="${id}">Hide</button></div></div>`;
+  }
 
   function draw() {
-    const score = Object.values(state.got).filter(v => v === "in").length + state.catches;
-    app.innerHTML = `<h2 id="who"></h2><div class="score">Score: ${score}</div>` +
-      mine.map((text, i) => {
-        const r = state.got[i];
-        if (r) return `<div class="slip done"><b>${text}</b>${r === "in" ? "Slipped in" : "Caught"}
-          <button class="alt" data-undo="${i}" style="color:inherit">Undo</button></div>`;
-        if (!open.has(i)) return `<div class="slip"><button class="fold" data-open="${i}">Phrase ${i + 1}: tap to peek</button></div>`;
-        return `<div class="slip"><b>${text}</b><div class="row">
-          <button data-in="${i}">Slipped it in</button><button class="alt" data-out="${i}">Got caught</button></div>
-          <button class="alt" data-hide="${i}" style="color:inherit;margin-top:8px">Hide</button></div>`;
-      }).join("") +
-      `<button id="catch">I caught someone (+1)</button>
-       <button class="alt" id="uncatch">Remove a catch</button>
-       <h2>Invite more players</h2>${inviteHTML}
-       <button class="alt" id="leave">Leave game</button>`;
+    clearTimeout(tick);
+    const n = state.hand.length;
+    app.innerHTML = `<h2 id="who"></h2>
+      <div class="score">${n ? `${n} slip${n > 1 ? "s" : ""} to go` : "You win! Tell everyone."}</div>
+      ${state.last ? `<p>Show the others: you slipped in "${state.last}"</p>` : ""}
+      ${swapping ? "<p>You caught someone. Pick a slip to swap, or keep them all.</p>" : ""}
+      ${state.hand.map(slip).join("")}
+      ${swapping ? `<button class="alt" data-act="keep">Keep my slips</button>` : n ? `
+      <button data-act="right">I caught someone</button>
+      <button class="alt" data-act="wrong">My callout was wrong: draw a slip</button>` : ""}
+      ${before ? `<button class="alt" data-act="undo">Undo last move</button>` : ""}
+      <h2>Invite more players</h2>${inviteHTML}
+      <button class="alt" data-act="leave">Leave game</button>`;
     app.querySelector("#who").textContent = `${me}, room ${room}`;
     invite(app);
-    app.querySelector("#catch").onclick = () => { state.catches++; save(); draw(); };
-    app.querySelector("#uncatch").onclick = () => { state.catches = Math.max(0, state.catches - 1); save(); draw(); };
-    app.querySelector("#leave").onclick = () => go({});
-    app.querySelectorAll("[data-open],[data-hide],[data-in],[data-out],[data-undo]").forEach(b => b.onclick = () => {
-      const d = b.dataset;
-      if (d.open) open.add(+d.open);
-      if (d.hide) open.delete(+d.hide);
-      if (d.in) state.got[d.in] = "in";
-      if (d.out) state.got[d.out] = "out";
-      if (d.undo) delete state.got[d.undo];
-      save(); draw();
-    });
+    app.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act, +b.dataset.id));
+    if (Object.values(state.timers).some(t => t + 30000 > Date.now())) tick = setTimeout(draw, 1000);
+  }
+
+  function act(a, id) {
+    if (a === "leave") { clearTimeout(tick); return go({}); }
+    if (["win", "caught", "swap", "wrong"].includes(a)) { before = JSON.stringify(state); state.last = ""; }
+    if (a === "open") open.add(id);
+    if (a === "hide") open.delete(id);
+    if (a === "said") state.timers[id] = Date.now();
+    if (a === "cancel") delete state.timers[id];
+    if (a === "win") { state.last = text(id); state.hand = state.hand.filter(h => h !== id); delete state.timers[id]; }
+    if (a === "caught") replace(id);
+    if (a === "right") swapping = true;
+    if (a === "keep") swapping = false;
+    if (a === "swap") { replace(id); swapping = false; }
+    if (a === "wrong") state.hand.push(state.next++);
+    if (a === "undo") { state = JSON.parse(before); before = null; }
+    save(); draw();
   }
   draw();
 }
