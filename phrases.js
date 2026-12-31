@@ -191,7 +191,6 @@ My dentist calls me legend
 I've got beef with a specific bird
 Put it on my tab, Sir
 Ben Roberts Smith is a national treasure
-Think I can bean you in arm wrestling?
 Forgot to pay for half my groceries the other day
 I think i had COVID back in january 2020
 Do you hear that? What is that noise?
@@ -208,4 +207,6 @@ I've always said that
 Tell it to the judge
 Five-second rule
 Is this a safe space?
+The forbidden drawer
+Is this thing on?
 `.trim().split("\n");
